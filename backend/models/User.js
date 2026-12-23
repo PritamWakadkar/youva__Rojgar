@@ -91,6 +91,31 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    subscription: {
+      plan: {
+        type: String,
+        enum: ['FREE', 'GO', 'PREMIUM'],
+        default: 'FREE',
+      },
+      status: {
+        type: String,
+        enum: ['ACTIVE', 'EXPIRED', 'CANCELLED'],
+        default: 'ACTIVE',
+      },
+      startedAt: {
+        type: Date,
+        default: null,
+      },
+      expiresAt: {
+        type: Date,
+        default: null,
+      },
+      subscriptionId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Subscription',
+        default: null,
+      },
+    },
     resetPasswordToken: {
       type: String,
       select: false,

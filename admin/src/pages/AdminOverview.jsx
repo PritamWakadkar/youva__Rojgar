@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Users, HardHat, Building2, BadgeCheck, Briefcase, CalendarCheck,
-  IndianRupee, Clock, TrendingUp, Activity,
+  IndianRupee, Clock, TrendingUp, Activity, Crown,
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis,
@@ -41,6 +41,8 @@ export const AdminOverview = () => {
         <StatCard title="Today's Revenue" value={formatCurrency(s.todayRevenue)} icon={TrendingUp} />
         <StatCard title="Pending Payments" value={formatCurrency(s.pendingPayments)} icon={Clock} />
         <StatCard title="Pending Payouts" value={formatCurrency(s.pendingPayouts)} icon={Activity} />
+        <StatCard title="Active Subscriptions" value={s.activeSubscriptions || 0} subtitle="Go ₹99 / Premium ₹199" icon={Crown} />
+        <StatCard title="Subscription Revenue" value={formatCurrency(s.subscriptionRevenue)} icon={IndianRupee} />
       </div>
 
       <div className="yr-card p-5 space-y-3">

@@ -6,6 +6,7 @@ import Booking from '../models/Booking.js';
 import { AppError, asyncHandler } from '../utils/helpers.js';
 import { createNotification } from '../services/notificationService.js';
 import { getPlatformSettings } from '../services/settingService.js';
+import { getEffectiveCommissionPercent } from '../config/plans.js';
 
 export const applyForJob = asyncHandler(async (req, res) => {
   const { jobId, coverNote = '', proposedWage } = req.body;
@@ -123,11 +124,15 @@ export const updateApplicationStatus = asyncHandler(async (req, res) => {
   let booking = null;
   if (status === 'HIRED') {
     const settings = await getPlatformSettings();
+    const effectiveCommissionPercent = getEffectiveCommissionPercent(
+      settings.commissionPercent,
+      req.user.subscription
+    );
     const job = application.jobId;
     const dailyWage = Number(agreedDailyWage) || application.proposedWage || job.dailyWage;
     const totalDays = job.duration || 1;
     const totalAmount = Math.round(dailyWage * totalDays);
-    const commissionAmount = Math.round((totalAmount * settings.commissionPercent) / 100);
+    const commissionAmount = Math.round((totalAmount * effectiveCommissionPercent) / 100);
     const workerNetAmount = Math.max(0, totalAmount - commissionAmount);
 
     const startDate = new Date(job.jobDate || Date.now());
@@ -147,9 +152,14 @@ export const updateApplicationStatus = asyncHandler(async (req, res) => {
       endDate,
       totalDays,
       totalAmount,
-      commissionPercent: settings.commissionPercent,
+      commissionPercent: effectiveCommissionPercent,
       commissionAmount,
       workerNetAmount,
+      paymentPlan: 'FULL',
+      advancePercent: 0,
+      advanceAmount: 0,
+      amountPaid: 0,
+      remainingAmount: totalAmount,
       initiatedBy: 'APPLICATION',
       status: 'ACCEPTED',
     });

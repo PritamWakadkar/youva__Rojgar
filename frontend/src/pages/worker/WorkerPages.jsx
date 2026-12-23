@@ -2,16 +2,17 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Briefcase, CalendarCheck, CheckCircle2, Wallet, Clock,
-  FileText, Star, UserCheck, MessageSquare, LogIn, LogOut as LogOutIcon,
+  FileText, Star, UserCheck, MessageSquare, LogIn, LogOut as LogOutIcon, Crown, Banknote,
 } from 'lucide-react';
 import api, { extractErrorMessage } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { EmptyState, PageLoader, StatCard, StatusBadge } from '../../components/common/UI';
+import { ApprovalActionButtons, EmptyState, PageLoader, StatCard, StatusBadge } from '../../components/common/UI';
 import { BookingChatModal } from '../../components/dashboard/BookingChatModal';
 import { INDIAN_DISTRICTS, WORKER_CATEGORIES, formatCurrency, formatDate } from '../../utils/constants';
 
 export const WorkerOverview = () => {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -25,6 +26,7 @@ export const WorkerOverview = () => {
 
   if (loading) return <PageLoader />;
   const s = data?.stats || {};
+  const activePlan = user?.subscription?.status === 'ACTIVE' ? (user?.subscription?.plan || 'FREE') : 'FREE';
 
   return (
     <div className="space-y-6">
@@ -33,9 +35,14 @@ export const WorkerOverview = () => {
           <h1 className="text-2xl font-extrabold tracking-tight">Worker Dashboard</h1>
           <p className="text-sm yr-text-secondary">Track your jobs, daily attendance, and earnings.</p>
         </div>
-        <Link to="/jobs" className="yr-btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold text-center">
-          Find New Jobs
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link to="/worker/subscription" className="yr-btn-secondary px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5">
+            <Crown className="w-4 h-4" /> {activePlan === 'FREE' ? 'Upgrade (₹99)' : `${activePlan} Plan`}
+          </Link>
+          <Link to="/jobs" className="yr-btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold text-center">
+            Find New Jobs
+          </Link>
+        </div>
       </div>
 
       {/* Profile Completion Bar */}
@@ -300,13 +307,20 @@ export const WorkerApplicationsPage = () => {
 export const WorkerBookingsPage = () => {
   const toast = useToast();
   const [bookings, setBookings] = useState([]);
+  const [pendingCash, setPendingCash] = useState([]);
   const [loading, setLoading] = useState(true);
   const [chatBooking, setChatBooking] = useState(null);
+  const [busy, setBusy] = useState({});
+  const [cashBusy, setCashBusy] = useState({});
 
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get('/bookings');
-      setBookings(data.bookings || []);
+      const [bRes, cRes] = await Promise.all([
+        api.get('/bookings'),
+        api.get('/payments/cash/pending').catch(() => ({ data: { cashPayments: [] } })),
+      ]);
+      setBookings(bRes.data.bookings || []);
+      setPendingCash(cRes.data.cashPayments || []);
     } finally {
       setLoading(false);
     }
@@ -316,13 +330,34 @@ export const WorkerBookingsPage = () => {
     load();
   }, [load]);
 
-  const respond = async (id, action) => {
+  const confirmCash = async (paymentId, action) => {
+    setCashBusy((b) => ({ ...b, [paymentId]: action === 'RECEIVED' ? 'APPROVE' : 'REJECT' }));
     try {
-      await api.put(`/bookings/${id}/respond`, { action });
-      toast.success(action === 'ACCEPT' ? 'Request accepted!' : 'Request declined.');
+      const { data } = await api.put(`/payments/${paymentId}/confirm-cash`, { action });
+      toast.success(data.message || 'Cash payment updated.');
       load();
     } catch (err) {
       toast.error(extractErrorMessage(err));
+    } finally {
+      setCashBusy((b) => ({ ...b, [paymentId]: null }));
+    }
+  };
+
+  const respond = async (id, action) => {
+    setBusy((b) => ({ ...b, [id]: action === 'ACCEPT' ? 'APPROVE' : 'REJECT' }));
+    try {
+      await api.put(`/bookings/${id}/respond`, { action });
+      setBookings((prev) =>
+        prev.map((bk) =>
+          bk._id === id ? { ...bk, status: action === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED' } : bk
+        )
+      );
+      toast.success(action === 'ACCEPT' ? 'Request approved!' : 'Request rejected.');
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setBusy((b) => ({ ...b, [id]: null }));
     }
   };
 
@@ -355,55 +390,105 @@ export const WorkerBookingsPage = () => {
         <EmptyState title="No bookings yet" description="When employers hire you, requests and active jobs will show here." />
       ) : (
         <div className="space-y-4">
-          {bookings.map((b) => (
-            <div key={b._id} className="yr-card p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-bold text-base">{b.workTitle}</h3>
-                    <StatusBadge status={b.status} />
-                    <StatusBadge status={b.paymentStatus} label={`Pay: ${b.paymentStatus}`} />
+          {bookings.map((b) => {
+            const responseState =
+              b.status === 'REJECTED'
+                ? 'REJECTED'
+                : ['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED'].includes(b.status)
+                ? 'APPROVED'
+                : 'PENDING';
+            const paid = Math.max(0, Number(b.amountPaid) || 0);
+            const cashPending = pendingCash.find((cp) => String(cp.bookingId) === String(b._id));
+            return (
+              <div key={b._id} className="yr-card p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-bold text-base">{b.workTitle}</h3>
+                      <StatusBadge status={b.status} />
+                      <StatusBadge status={b.paymentStatus} label={`Pay: ${b.paymentStatus}`} />
+                      {b.paymentPlan === 'ADVANCE' && b.advancePercent > 0 && (
+                        <StatusBadge status="GO" label={`${b.advancePercent}% Advance`} />
+                      )}
+                    </div>
+                    <p className="text-xs yr-text-secondary">
+                      Employer: {b.employerId?.companyName || b.employerId?.userId?.name} • Contact: {b.employerId?.userId?.mobile}
+                    </p>
+                    <p className="text-xs yr-text-muted">
+                      {formatDate(b.startDate)} → {formatDate(b.endDate)} ({b.totalDays} days) • {b.workLocation}
+                    </p>
+                    {paid > 0 && (
+                      <p className="text-xs font-semibold" style={{ color: 'var(--status-success)' }}>
+                        Paid so far: {formatCurrency(paid)} of {formatCurrency(b.totalAmount)}
+                      </p>
+                    )}
                   </div>
-                  <p className="text-xs yr-text-secondary">
-                    Employer: {b.employerId?.companyName || b.employerId?.userId?.name} • Contact: {b.employerId?.userId?.mobile}
-                  </p>
-                  <p className="text-xs yr-text-muted">
-                    {formatDate(b.startDate)} → {formatDate(b.endDate)} ({b.totalDays} days) • {b.workLocation}
-                  </p>
+                  <div className="sm:text-right">
+                    <p className="font-extrabold text-lg">{formatCurrency(b.agreedDailyWage)}/day</p>
+                    <p className="text-xs yr-text-muted">Net est: {formatCurrency(b.workerNetAmount)} ({b.verifiedDaysWorked}d verified)</p>
+                  </div>
                 </div>
-                <div className="sm:text-right">
-                  <p className="font-extrabold text-lg">{formatCurrency(b.agreedDailyWage)}/day</p>
-                  <p className="text-xs yr-text-muted">Net est: {formatCurrency(b.workerNetAmount)} ({b.verifiedDaysWorked}d verified)</p>
-                </div>
-              </div>
 
-              <div className="flex flex-wrap gap-2 pt-2 border-t yr-border">
-                {b.status === 'PENDING' && (
-                  <>
-                    <button type="button" onClick={() => respond(b._id, 'ACCEPT')} className="yr-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
-                      Accept Request
-                    </button>
-                    <button type="button" onClick={() => respond(b._id, 'REJECT')} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
-                      Decline
-                    </button>
-                  </>
+                {cashPending && (
+                  <div
+                    className="p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: 'var(--status-warning-bg)',
+                      borderColor: 'var(--status-warning)',
+                    }}
+                  >
+                    <div className="text-xs space-y-0.5">
+                      <p className="font-bold inline-flex items-center gap-1.5" style={{ color: 'var(--status-warning)' }}>
+                        <Banknote className="w-4 h-4" />
+                        Cash on Pay Received? ({formatCurrency(cashPending.amount)})
+                      </p>
+                      <p className="yr-text-secondary">
+                        Employer recorded a cash payment. Confirm once you receive the money.
+                      </p>
+                    </div>
+                    <ApprovalActionButtons
+                      size="xs"
+                      state="PENDING"
+                      approveLabel="Approve (Received)"
+                      approvedLabel="Approved"
+                      rejectLabel="Reject (Not Received)"
+                      rejectedLabel="Rejected"
+                      loadingAction={cashBusy[cashPending._id]}
+                      onApprove={() => confirmCash(cashPending._id, 'RECEIVED')}
+                      onReject={() => confirmCash(cashPending._id, 'NOT_RECEIVED')}
+                    />
+                  </div>
                 )}
-                {['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS'].includes(b.status) && (
-                  <>
-                    <button type="button" onClick={() => checkIn(b._id)} className="yr-btn-primary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
-                      <LogIn className="w-3.5 h-3.5" /> Check In Today
-                    </button>
-                    <button type="button" onClick={() => markComplete(b._id)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
-                      Confirm Work Done
-                    </button>
-                  </>
-                )}
-                <button type="button" onClick={() => setChatBooking(b)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
-                  <MessageSquare className="w-3.5 h-3.5" /> Message
-                </button>
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t yr-border">
+                  <ApprovalActionButtons
+                    state={responseState}
+                    approveLabel="Approve"
+                    approvedLabel="Approved"
+                    rejectLabel="Reject"
+                    rejectedLabel="Rejected"
+                    loadingAction={busy[b._id]}
+                    disabled={b.status === 'CANCELLED'}
+                    onApprove={() => respond(b._id, 'ACCEPT')}
+                    onReject={() => respond(b._id, 'REJECT')}
+                  />
+                  {['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS'].includes(b.status) && (
+                    <>
+                      <button type="button" onClick={() => checkIn(b._id)} className="yr-btn-primary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                        <LogIn className="w-3.5 h-3.5" /> Check In Today
+                      </button>
+                      <button type="button" onClick={() => markComplete(b._id)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+                        Confirm Work Done
+                      </button>
+                    </>
+                  )}
+                  <button type="button" onClick={() => setChatBooking(b)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                    <MessageSquare className="w-3.5 h-3.5" /> Message
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
       <BookingChatModal booking={chatBooking} open={Boolean(chatBooking)} onClose={() => setChatBooking(null)} />

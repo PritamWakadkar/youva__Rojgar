@@ -54,8 +54,19 @@ export const handleRazorpayWebhook = async (req, res) => {
 
           const booking = await Booking.findById(payment.bookingId);
           if (booking && booking.paymentStatus !== 'PAID') {
-            booking.paymentStatus = 'PAID';
+            const paid = Math.min(booking.totalAmount, Math.round((booking.amountPaid || 0) + payment.amount));
+            const remaining = Math.max(0, Math.round(booking.totalAmount - paid));
+            booking.amountPaid = paid;
+            booking.remainingAmount = remaining;
+            booking.paymentStatus = remaining <= 0 ? 'PAID' : 'PARTIAL';
             booking.payoutStatus = 'PENDING';
+            if (payment.purpose === 'BOOKING_ADVANCE' && !booking.advancePaidAt) {
+              booking.advancePaidAt = new Date();
+              if (booking.status === 'ACCEPTED') {
+                booking.status = 'CONFIRMED';
+                booking.completionStatus = 'IN_PROGRESS';
+              }
+            }
             await booking.save();
             await Employer.findByIdAndUpdate(booking.employerId, {
               $inc: { totalSpent: payment.amount },

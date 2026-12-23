@@ -72,10 +72,19 @@ export const getEmployerDashboard = asyncHandler(async (req, res) => {
         $match: {
           employerId: employer._id,
           status: { $in: ['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED'] },
-          paymentStatus: { $in: ['UNPAID', 'PENDING'] },
+          paymentStatus: { $in: ['UNPAID', 'PENDING', 'PARTIAL'] },
         },
       },
-      { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum: {
+              $max: [0, { $subtract: ['$totalAmount', { $ifNull: ['$amountPaid', 0] }] }],
+            },
+          },
+        },
+      },
     ]),
     Job.find({ employerId: employer._id }).sort({ createdAt: -1 }).limit(5).lean(),
     Application.find({ employerId: employer._id })

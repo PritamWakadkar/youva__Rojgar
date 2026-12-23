@@ -110,9 +110,39 @@ const bookingSchema = new mongoose.Schema(
     },
     paymentStatus: {
       type: String,
-      enum: ['UNPAID', 'PENDING', 'PAID', 'REFUNDED', 'PARTIAL'],
+      enum: ['UNPAID', 'PENDING', 'PARTIAL', 'PAID', 'REFUNDED'],
       default: 'UNPAID',
       index: true,
+    },
+    paymentPlan: {
+      type: String,
+      enum: ['FULL', 'ADVANCE'],
+      default: 'FULL',
+    },
+    advancePercent: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    advanceAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    amountPaid: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    remainingAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    advancePaidAt: {
+      type: Date,
+      default: null,
     },
     payoutStatus: {
       type: String,

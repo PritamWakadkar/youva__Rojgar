@@ -2,7 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, User, Search, FileText, CalendarCheck, ClipboardCheck,
   Wallet, Bell, Star, Settings, PlusCircle, Briefcase, CreditCard,
-  Building2,
+  Building2, Crown,
 } from 'lucide-react';
 
 import PublicLayout from './layouts/PublicLayout';
@@ -16,6 +16,7 @@ import WorkersPage from './pages/public/WorkersPage';
 import WorkerProfilePage from './pages/public/WorkerProfilePage';
 import { AboutPage, ContactPage } from './pages/public/AboutContact';
 import AdminRedirectPage from './pages/public/AdminRedirectPage';
+import PricingPage from './pages/public/PricingPage';
 
 // Auth Pages
 import LoginPage from './pages/auth/LoginPage';
@@ -56,6 +57,7 @@ const workerNav = [
   { to: '/worker/bookings', label: 'My Bookings', shortLabel: 'Bookings', icon: CalendarCheck },
   { to: '/worker/attendance', label: 'Daily Attendance', shortLabel: 'Attend', icon: ClipboardCheck },
   { to: '/worker/earnings', label: 'My Earnings', shortLabel: 'Earnings', icon: Wallet },
+  { to: '/worker/subscription', label: 'Subscription Plans', icon: Crown },
   { to: '/worker/notifications', label: 'Notifications', icon: Bell },
   { to: '/worker/reviews', label: 'Reviews', icon: Star },
   { to: '/worker/settings', label: 'Settings', icon: Settings },
@@ -73,6 +75,7 @@ const employerNav = [
   { to: '/employer/bookings', label: 'Bookings', shortLabel: 'Bookings', icon: CalendarCheck },
   { to: '/employer/attendance', label: 'Attendance', icon: ClipboardCheck },
   { to: '/employer/payments', label: 'Payments', shortLabel: 'Pay', icon: CreditCard },
+  { to: '/employer/subscription', label: 'Subscription Plans', icon: Crown },
   { to: '/employer/notifications', label: 'Notifications', icon: Bell },
   { to: '/employer/settings', label: 'Settings', icon: Settings },
 ];
@@ -89,6 +92,7 @@ const App = () => (
       <Route path="/workers/:id" element={<WorkerProfilePage />} />
       <Route path="/about" element={<AboutPage />} />
       <Route path="/contact" element={<ContactPage />} />
+      <Route path="/pricing" element={<PricingPage />} />
     </Route>
 
     {/* Auth Routes */}
@@ -119,6 +123,7 @@ const App = () => (
       <Route path="attendance" element={<WorkerAttendancePage />} />
       <Route path="earnings" element={<WorkerEarningsPage />} />
       <Route path="payments" element={<WorkerEarningsPage />} />
+      <Route path="subscription" element={<PricingPage embedded />} />
       <Route path="notifications" element={<NotificationsPage />} />
       <Route path="reviews" element={<WorkerReviewsPage />} />
       <Route path="settings" element={<AccountSettingsPage />} />
@@ -146,6 +151,7 @@ const App = () => (
       <Route path="bookings" element={<EmployerBookingsPage />} />
       <Route path="attendance" element={<EmployerAttendancePage />} />
       <Route path="payments" element={<EmployerPaymentsPage />} />
+      <Route path="subscription" element={<PricingPage embedded />} />
       <Route path="notifications" element={<NotificationsPage />} />
       <Route path="settings" element={<AccountSettingsPage />} />
     </Route>

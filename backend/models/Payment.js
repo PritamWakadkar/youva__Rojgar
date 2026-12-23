@@ -2,33 +2,62 @@ import mongoose from 'mongoose';
 
 const paymentSchema = new mongoose.Schema(
   {
+    purpose: {
+      type: String,
+      enum: ['BOOKING_FULL', 'BOOKING_ADVANCE', 'BOOKING_BALANCE', 'SUBSCRIPTION'],
+      default: 'BOOKING_FULL',
+      index: true,
+    },
     bookingId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Booking',
-      required: true,
+      default: null,
+      index: true,
+    },
+    subscriptionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Subscription',
+      default: null,
+      index: true,
+    },
+    subscriptionPlan: {
+      type: String,
+      enum: ['FREE', 'GO', 'PREMIUM', null],
+      default: null,
+    },
+    payerUserId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
       index: true,
     },
     employerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Employer',
-      required: true,
+      default: null,
       index: true,
     },
     employerUserId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      default: null,
     },
     workerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Worker',
-      required: true,
+      default: null,
       index: true,
     },
     workerUserId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      default: null,
+    },
+    advancePercent: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
     },
     receiptNumber: {
       type: String,
@@ -44,6 +73,30 @@ const paymentSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 1,
+    },
+    originalAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    couponCode: {
+      type: String,
+      default: '',
+      uppercase: true,
+      trim: true,
+    },
+    cashConfirmedByWorker: {
+      type: Boolean,
+      default: false,
+    },
+    cashConfirmedAt: {
+      type: Date,
+      default: null,
     },
     currency: {
       type: String,
@@ -87,6 +140,10 @@ const paymentSchema = new mongoose.Schema(
     paymentMethod: {
       type: String,
       default: 'RAZORPAY',
+    },
+    isSimulated: {
+      type: Boolean,
+      default: false,
     },
     webhookVerified: {
       type: Boolean,

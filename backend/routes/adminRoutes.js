@@ -14,6 +14,7 @@ import {
   listAdminBookings,
   listAdminAttendance,
   listAdminPayments,
+  listAdminSubscriptions,
   refundPayment,
   listAdminPayouts,
   updatePayoutStatus,
@@ -21,6 +22,10 @@ import {
   createCategory,
   updateCategory,
   deleteCategory,
+  listAdminCoupons,
+  createCoupon,
+  updateCoupon,
+  deleteCoupon,
   listAdminReviews,
   deleteReview,
   sendBroadcastNotification,
@@ -56,6 +61,7 @@ router.get('/bookings', listAdminBookings);
 router.get('/attendance', listAdminAttendance);
 
 router.get('/payments', listAdminPayments);
+router.get('/subscriptions', listAdminSubscriptions);
 router.post('/payments/:id/refund', refundPayment);
 
 router.get('/payouts', listAdminPayouts);
@@ -65,6 +71,11 @@ router.get('/categories', listAdminCategories);
 router.post('/categories', createCategory);
 router.put('/categories/:id', updateCategory);
 router.delete('/categories/:id', deleteCategory);
+
+router.get('/coupons', listAdminCoupons);
+router.post('/coupons', createCoupon);
+router.put('/coupons/:id', updateCoupon);
+router.delete('/coupons/:id', deleteCoupon);
 
 router.get('/reviews', listAdminReviews);
 router.delete('/reviews/:id', deleteReview);

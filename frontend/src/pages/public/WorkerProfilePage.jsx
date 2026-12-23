@@ -28,6 +28,8 @@ const WorkerProfilePage = () => {
     startDate: new Date().toISOString().split('T')[0],
     totalDays: 1,
     notes: '',
+    paymentPlan: 'ADVANCE',
+    advancePercent: 30,
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -80,6 +82,7 @@ const WorkerProfilePage = () => {
         ...bookingForm,
         agreedDailyWage: Number(bookingForm.agreedDailyWage),
         totalDays: Number(bookingForm.totalDays),
+        advancePercent: bookingForm.paymentPlan === 'ADVANCE' ? Number(bookingForm.advancePercent) : 0,
       });
       toast.success('Hiring request sent! You will be notified when the worker accepts.');
       setHireOpen(false);
@@ -95,6 +98,11 @@ const WorkerProfilePage = () => {
   if (error || !worker) return <div className="max-w-3xl mx-auto p-6"><ErrorState message={error || 'Worker not found.'} /></div>;
 
   const estTotal = (Number(bookingForm.agreedDailyWage) || 0) * (Number(bookingForm.totalDays) || 1);
+  const estAdvance =
+    bookingForm.paymentPlan === 'ADVANCE'
+      ? Math.round((estTotal * Number(bookingForm.advancePercent || 30)) / 100)
+      : 0;
+  const estRemaining = Math.max(0, estTotal - estAdvance);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
@@ -297,9 +305,64 @@ const WorkerProfilePage = () => {
               placeholder="Describe exact scope, reporting time, tools provided..."
             />
           </div>
-          <div className="p-3 rounded-xl border yr-border flex items-center justify-between text-sm" style={{ backgroundColor: 'var(--bg-secondary)' }}>
-            <span>Estimated Wage Total</span>
-            <span className="font-extrabold text-base">{formatCurrency(estTotal)}</span>
+
+          <div className="space-y-2">
+            <label className="block text-sm font-medium">Payment Plan</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setBookingForm((f) => ({ ...f, paymentPlan: 'ADVANCE', advancePercent: f.advancePercent || 30 }))}
+                className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  bookingForm.paymentPlan === 'ADVANCE' ? 'yr-btn-primary' : 'yr-btn-secondary'
+                }`}
+              >
+                Advance Payment
+              </button>
+              <button
+                type="button"
+                onClick={() => setBookingForm((f) => ({ ...f, paymentPlan: 'FULL', advancePercent: 0 }))}
+                className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  bookingForm.paymentPlan === 'FULL' ? 'yr-btn-primary' : 'yr-btn-secondary'
+                }`}
+              >
+                Full Payment
+              </button>
+            </div>
+            {bookingForm.paymentPlan === 'ADVANCE' && (
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                {[25, 30, 50].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setBookingForm((f) => ({ ...f, advancePercent: pct }))}
+                    className={`py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+                      Number(bookingForm.advancePercent) === pct ? 'yr-btn-primary' : 'yr-btn-secondary'
+                    }`}
+                  >
+                    {pct}% Advance
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="p-3 rounded-xl border yr-border space-y-1.5 text-sm" style={{ backgroundColor: 'var(--bg-secondary)' }}>
+            <div className="flex items-center justify-between">
+              <span>Estimated Wage Total</span>
+              <span className="font-extrabold text-base">{formatCurrency(estTotal)}</span>
+            </div>
+            {bookingForm.paymentPlan === 'ADVANCE' && (
+              <>
+                <div className="flex items-center justify-between text-xs yr-text-secondary">
+                  <span>Advance Due After Acceptance ({bookingForm.advancePercent}%)</span>
+                  <span className="font-bold">{formatCurrency(estAdvance)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs yr-text-muted">
+                  <span>Remaining Balance</span>
+                  <span>{formatCurrency(estRemaining)}</span>
+                </div>
+              </>
+            )}
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setHireOpen(false)} className="yr-btn-secondary px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer">

@@ -11,6 +11,8 @@ import Category from '../models/Category.js';
 import Review from '../models/Review.js';
 import Notification from '../models/Notification.js';
 import AdminLog from '../models/AdminLog.js';
+import Subscription from '../models/Subscription.js';
+import Coupon from '../models/Coupon.js';
 import { getRazorpayInstance, isRazorpayConfigured } from '../config/razorpay.js';
 import { AppError, asyncHandler, generatePagination, sanitizeRegex, toCsv } from '../utils/helpers.js';
 import { logAdminAction } from '../services/auditService.js';
@@ -36,6 +38,8 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
     commissionAgg,
     pendingPaymentsAgg,
     pendingPayoutsAgg,
+    activeSubscriptions,
+    subscriptionRevenueAgg,
     recentLogs,
   ] = await Promise.all([
     User.countDocuments(),
@@ -65,11 +69,25 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
       { $group: { _id: null, total: { $sum: '$commission' } } },
     ]),
     Booking.aggregate([
-      { $match: { paymentStatus: { $in: ['UNPAID', 'PENDING'] }, status: { $ne: 'CANCELLED' } } },
-      { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+      { $match: { paymentStatus: { $in: ['UNPAID', 'PENDING', 'PARTIAL'] }, status: { $ne: 'CANCELLED' } } },
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum: {
+              $max: [0, { $subtract: ['$totalAmount', { $ifNull: ['$amountPaid', 0] }] }],
+            },
+          },
+        },
+      },
     ]),
     Payout.aggregate([
       { $match: { payoutStatus: { $in: ['PENDING', 'PROCESSING'] } } },
+      { $group: { _id: null, total: { $sum: '$amount' } } },
+    ]),
+    Subscription.countDocuments({ status: 'ACTIVE', plan: { $in: ['GO', 'PREMIUM'] } }),
+    Payment.aggregate([
+      { $match: { purpose: 'SUBSCRIPTION', paymentStatus: { $in: ['SUCCESS', 'CAPTURED'] } } },
       { $group: { _id: null, total: { $sum: '$amount' } } },
     ]),
     AdminLog.find().populate('adminId', 'name').sort({ timestamp: -1 }).limit(10).lean(),
@@ -92,6 +110,8 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
       totalCommission: commissionAgg[0]?.total || 0,
       pendingPayments: pendingPaymentsAgg[0]?.total || 0,
       pendingPayouts: pendingPayoutsAgg[0]?.total || 0,
+      activeSubscriptions,
+      subscriptionRevenue: subscriptionRevenueAgg[0]?.total || 0,
     },
     recentLogs,
   });
@@ -463,9 +483,12 @@ export const listAdminAttendance = asyncHandler(async (req, res) => {
 export const listAdminPayments = asyncHandler(async (req, res) => {
   const filter = {};
   if (req.query.status && req.query.status !== 'ALL') filter.paymentStatus = req.query.status;
+  if (req.query.purpose && req.query.purpose !== 'ALL') filter.purpose = req.query.purpose;
 
   const payments = await Payment.find(filter)
     .populate('bookingId', 'workTitle agreedDailyWage totalDays')
+    .populate('subscriptionId', 'plan planName status')
+    .populate('payerUserId', 'name email role')
     .populate({
       path: 'workerId',
       select: 'categoryName',
@@ -477,6 +500,30 @@ export const listAdminPayments = asyncHandler(async (req, res) => {
     .lean();
 
   res.status(200).json({ success: true, payments });
+});
+
+export const listAdminSubscriptions = asyncHandler(async (req, res) => {
+  const filter = {};
+  if (req.query.status && req.query.status !== 'ALL') filter.status = req.query.status;
+  if (req.query.plan && req.query.plan !== 'ALL') filter.plan = req.query.plan;
+
+  const subscriptions = await Subscription.find(filter)
+    .populate('userId', 'name email mobile role district')
+    .populate('paymentId', 'receiptNumber amount paymentStatus paymentMethod paidAt isSimulated')
+    .sort({ createdAt: -1 })
+    .limit(200)
+    .lean();
+
+  const summary = {
+    total: subscriptions.length,
+    activeGo: subscriptions.filter((s) => s.status === 'ACTIVE' && s.plan === 'GO').length,
+    activePremium: subscriptions.filter((s) => s.status === 'ACTIVE' && s.plan === 'PREMIUM').length,
+    totalRevenue: subscriptions
+      .filter((s) => s.paymentId?.paymentStatus === 'SUCCESS' || s.paymentId?.paymentStatus === 'CAPTURED')
+      .reduce((sum, s) => sum + (s.price || 0), 0),
+  };
+
+  res.status(200).json({ success: true, subscriptions, summary });
 });
 
 export const refundPayment = asyncHandler(async (req, res) => {
@@ -617,6 +664,96 @@ export const deleteCategory = asyncHandler(async (req, res) => {
   const category = await Category.findByIdAndDelete(req.params.id);
   if (!category) throw new AppError('Category not found.', 404);
   res.status(200).json({ success: true, message: 'Category deleted.' });
+});
+
+// COUPONS
+export const listAdminCoupons = asyncHandler(async (req, res) => {
+  const coupons = await Coupon.find().sort({ createdAt: -1 }).lean();
+  res.status(200).json({ success: true, coupons });
+});
+
+export const createCoupon = asyncHandler(async (req, res) => {
+  const {
+    code,
+    description = '',
+    discountType = 'PERCENT',
+    discountValue,
+    maxDiscount = 0,
+    minOrderAmount = 0,
+    appliesTo = 'ALL',
+    usageLimit = 0,
+    perUserLimit = 1,
+    validUntil = null,
+    isActive = true,
+  } = req.body;
+
+  const cleanCode = String(code || '').trim().toUpperCase();
+  if (!cleanCode || cleanCode.length < 3) {
+    throw new AppError('Coupon code must be at least 3 characters.', 400);
+  }
+  const value = Number(discountValue);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new AppError('Discount value must be greater than 0.', 400);
+  }
+  if (discountType === 'PERCENT' && value > 90) {
+    throw new AppError('Percentage discount cannot exceed 90%.', 400);
+  }
+
+  const exists = await Coupon.findOne({ code: cleanCode });
+  if (exists) throw new AppError(`Coupon code "${cleanCode}" already exists.`, 409);
+
+  const coupon = await Coupon.create({
+    code: cleanCode,
+    description,
+    discountType,
+    discountValue: value,
+    maxDiscount: Number(maxDiscount) || 0,
+    minOrderAmount: Number(minOrderAmount) || 0,
+    appliesTo,
+    usageLimit: Number(usageLimit) || 0,
+    perUserLimit: Math.max(1, Number(perUserLimit) || 1),
+    validUntil: validUntil ? new Date(validUntil) : null,
+    isActive: Boolean(isActive),
+    createdBy: req.user._id,
+  });
+
+  await logAdminAction({
+    adminId: req.user._id,
+    action: 'CREATE_COUPON',
+    targetType: 'COUPON',
+    targetId: coupon._id,
+    details: { code: cleanCode, discountType, discountValue: value },
+    req,
+  });
+
+  res.status(201).json({ success: true, message: `Coupon ${cleanCode} created!`, coupon });
+});
+
+export const updateCoupon = asyncHandler(async (req, res) => {
+  const allowed = ['description', 'discountType', 'discountValue', 'maxDiscount', 'minOrderAmount', 'appliesTo', 'usageLimit', 'perUserLimit', 'validUntil', 'isActive'];
+  const updates = {};
+  for (const key of allowed) {
+    if (req.body[key] !== undefined) {
+      updates[key] = key === 'validUntil' && req.body[key] ? new Date(req.body[key]) : req.body[key];
+    }
+  }
+  const coupon = await Coupon.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
+  if (!coupon) throw new AppError('Coupon not found.', 404);
+  res.status(200).json({ success: true, message: 'Coupon updated.', coupon });
+});
+
+export const deleteCoupon = asyncHandler(async (req, res) => {
+  const coupon = await Coupon.findByIdAndDelete(req.params.id);
+  if (!coupon) throw new AppError('Coupon not found.', 404);
+  await logAdminAction({
+    adminId: req.user._id,
+    action: 'DELETE_COUPON',
+    targetType: 'COUPON',
+    targetId: coupon._id,
+    details: { code: coupon.code },
+    req,
+  });
+  res.status(200).json({ success: true, message: 'Coupon deleted.' });
 });
 
 // REVIEWS

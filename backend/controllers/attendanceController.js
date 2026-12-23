@@ -23,6 +23,11 @@ const recomputeBookingWage = async (booking) => {
     booking.totalAmount = calculatedTotal;
     booking.commissionAmount = Math.round((calculatedTotal * booking.commissionPercent) / 100);
     booking.workerNetAmount = Math.max(0, calculatedTotal - booking.commissionAmount);
+    const paid = Math.max(0, Number(booking.amountPaid) || 0);
+    booking.remainingAmount = Math.max(0, calculatedTotal - paid);
+    if (paid > 0) {
+      booking.paymentStatus = booking.remainingAmount === 0 ? 'PAID' : 'PARTIAL';
+    }
   }
   await booking.save();
 };

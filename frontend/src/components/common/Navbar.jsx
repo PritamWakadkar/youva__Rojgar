@@ -98,6 +98,7 @@ const Navbar = () => {
     { to: '/', label: t('nav.home') },
     { to: '/jobs', label: t('nav.findJobs') },
     { to: '/workers', label: t('nav.findWorkers') },
+    { to: '/pricing', label: 'Plans' },
     { to: '/#how-it-works', label: t('nav.howItWorks'), hash: true },
     { to: '/about', label: t('nav.about') },
     { to: '/contact', label: t('nav.contact') },

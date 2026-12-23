@@ -4,6 +4,7 @@ import Employer from '../models/Employer.js';
 import Message from '../models/Message.js';
 import { AppError, asyncHandler } from '../utils/helpers.js';
 import { getPlatformSettings } from '../services/settingService.js';
+import { getEffectiveCommissionPercent } from '../config/plans.js';
 import { createNotification } from '../services/notificationService.js';
 import { getIO } from '../config/socket.js';
 
@@ -20,6 +21,8 @@ export const createBooking = asyncHandler(async (req, res) => {
     agreedDailyWage,
     startDate,
     totalDays = 1,
+    paymentPlan = 'FULL',
+    advancePercent = 0,
   } = req.body;
 
   const worker = await Worker.findById(workerId).populate('userId', 'name isBlocked');
@@ -28,11 +31,23 @@ export const createBooking = asyncHandler(async (req, res) => {
   }
 
   const settings = await getPlatformSettings();
+  const effectiveCommissionPercent = getEffectiveCommissionPercent(
+    settings.commissionPercent,
+    req.user.subscription
+  );
   const wage = Number(agreedDailyWage) || worker.dailyWage;
   const days = Math.max(1, Number(totalDays) || 1);
   const totalAmount = Math.round(wage * days);
-  const commissionAmount = Math.round((totalAmount * settings.commissionPercent) / 100);
+  const commissionAmount = Math.round((totalAmount * effectiveCommissionPercent) / 100);
   const workerNetAmount = Math.max(0, totalAmount - commissionAmount);
+
+  const isAdvance = paymentPlan === 'ADVANCE' && Number(advancePercent) > 0;
+  const safeAdvancePct = isAdvance
+    ? Math.min(100, Math.max(10, Math.round(Number(advancePercent))))
+    : 0;
+  const advanceAmount = isAdvance
+    ? Math.round((totalAmount * safeAdvancePct) / 100)
+    : 0;
 
   const start = new Date(startDate || Date.now());
   const end = new Date(start);
@@ -52,9 +67,14 @@ export const createBooking = asyncHandler(async (req, res) => {
     endDate: end,
     totalDays: days,
     totalAmount,
-    commissionPercent: settings.commissionPercent,
+    commissionPercent: effectiveCommissionPercent,
     commissionAmount,
     workerNetAmount,
+    paymentPlan: isAdvance ? 'ADVANCE' : 'FULL',
+    advancePercent: safeAdvancePct,
+    advanceAmount,
+    amountPaid: 0,
+    remainingAmount: totalAmount,
     initiatedBy: 'EMPLOYER',
     status: 'PENDING',
   });

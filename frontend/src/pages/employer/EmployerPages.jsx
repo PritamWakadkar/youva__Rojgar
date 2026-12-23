@@ -2,26 +2,23 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase, Users, CalendarCheck, CheckCircle2, Wallet, Clock,
-  FileText, Plus, Trash2, MessageSquare, CreditCard, Star, Printer,
+  FileText, Plus, Trash2, MessageSquare, CreditCard, Star, Printer, Crown, Banknote,
 } from 'lucide-react';
 import api, { extractErrorMessage } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { EmptyState, Modal, PageLoader, StatCard, StatusBadge } from '../../components/common/UI';
+import {
+  ApprovalActionButtons, EmptyState, Modal, PageLoader, StatCard, StatusBadge,
+} from '../../components/common/UI';
+import PaymentCheckoutModal from '../../components/common/PaymentCheckoutModal';
+import CouponSelector from '../../components/common/CouponSelector';
 import { BookingChatModal } from '../../components/dashboard/BookingChatModal';
-import { INDIAN_DISTRICTS, WORKER_CATEGORIES, formatCurrency, formatDate } from '../../utils/constants';
-
-const loadRazorpayScript = () =>
-  new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
+import {
+  INDIAN_DISTRICTS, WORKER_CATEGORIES, formatCurrency, formatDate, formatPaymentPurpose,
+} from '../../utils/constants';
 
 export const EmployerOverview = () => {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -31,6 +28,7 @@ export const EmployerOverview = () => {
 
   if (loading) return <PageLoader />;
   const s = data?.stats || {};
+  const activePlan = user?.subscription?.status === 'ACTIVE' ? (user?.subscription?.plan || 'FREE') : 'FREE';
 
   return (
     <div className="space-y-6">
@@ -39,9 +37,14 @@ export const EmployerOverview = () => {
           <h1 className="text-2xl font-extrabold tracking-tight">Employer Dashboard</h1>
           <p className="text-sm yr-text-secondary">Post jobs, manage applicants, approve attendance, and pay workers securely.</p>
         </div>
-        <Link to="/employer/post-job" className="yr-btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2">
-          <Plus className="w-4 h-4" /> Post New Job
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link to="/employer/subscription" className="yr-btn-secondary px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5">
+            <Crown className="w-4 h-4" /> {activePlan === 'FREE' ? 'Upgrade (₹99)' : `${activePlan} Plan`}
+          </Link>
+          <Link to="/employer/post-job" className="yr-btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2">
+            <Plus className="w-4 h-4" /> Post New Job
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -402,6 +405,7 @@ export const EmployerApplicationsPage = () => {
   const toast = useToast();
   const [apps, setApps] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState({});
 
   const load = useCallback(async () => {
     try {
@@ -416,13 +420,23 @@ export const EmployerApplicationsPage = () => {
     load();
   }, [load]);
 
-  const updateStatus = async (id, status, agreedDailyWage) => {
+  const updateStatus = async (id, status, agreedDailyWage, actionKey) => {
+    setBusy((b) => ({ ...b, [id]: actionKey }));
     try {
       await api.put(`/applications/${id}/status`, { status, agreedDailyWage });
-      toast.success(`Applicant marked as ${status}.`);
+      setApps((prev) =>
+        prev.map((a) => (a._id === id ? { ...a, applicationStatus: status } : a))
+      );
+      toast.success(
+        status === 'HIRED'
+          ? 'Worker approved & hired! Go to Bookings to pay advance or full amount.'
+          : `Application marked as ${status}.`
+      );
       load();
     } catch (err) {
       toast.error(extractErrorMessage(err));
+    } finally {
+      setBusy((b) => ({ ...b, [id]: null }));
     }
   };
 
@@ -435,35 +449,52 @@ export const EmployerApplicationsPage = () => {
         <EmptyState title="No applications received" description="Once workers apply to your jobs, you can shortlist or hire them here." />
       ) : (
         <div className="space-y-3">
-          {apps.map((a) => (
-            <div key={a._id} className="yr-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-bold text-base">{a.workerId?.userId?.name || 'Worker'}</h3>
-                  <StatusBadge status={a.applicationStatus} />
+          {apps.map((a) => {
+            const decisionState =
+              a.applicationStatus === 'HIRED'
+                ? 'APPROVED'
+                : a.applicationStatus === 'REJECTED'
+                ? 'REJECTED'
+                : 'PENDING';
+            return (
+              <div key={a._id} className="yr-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-bold text-base">{a.workerId?.userId?.name || 'Worker'}</h3>
+                    <StatusBadge status={a.applicationStatus} />
+                  </div>
+                  <p className="text-xs yr-text-secondary">
+                    Applied for: <strong>{a.jobId?.title}</strong> • {a.workerId?.categoryName} • Exp: {a.workerId?.experience || 0} yrs • Proposed: {formatCurrency(a.proposedWage || a.jobId?.dailyWage)}/day
+                  </p>
+                  {a.coverNote && <p className="text-sm yr-text-secondary italic">&ldquo;{a.coverNote}&rdquo;</p>}
                 </div>
-                <p className="text-xs yr-text-secondary">
-                  Applied for: <strong>{a.jobId?.title}</strong> • {a.workerId?.categoryName} • Exp: {a.workerId?.experience || 0} yrs • Proposed: {formatCurrency(a.proposedWage || a.jobId?.dailyWage)}/day
-                </p>
-                {a.coverNote && <p className="text-sm yr-text-secondary italic">&ldquo;{a.coverNote}&rdquo;</p>}
-              </div>
-              {['APPLIED', 'SHORTLISTED'].includes(a.applicationStatus) && (
-                <div className="flex flex-wrap gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {a.applicationStatus === 'APPLIED' && (
-                    <button type="button" onClick={() => updateStatus(a._id, 'SHORTLISTED')} className="yr-btn-secondary px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+                    <button
+                      type="button"
+                      onClick={() => updateStatus(a._id, 'SHORTLISTED', undefined, 'SHORTLIST')}
+                      className="yr-btn-secondary px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+                    >
                       Shortlist
                     </button>
                   )}
-                  <button type="button" onClick={() => updateStatus(a._id, 'HIRED', a.proposedWage || a.jobId?.dailyWage)} className="yr-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
-                    Hire Worker
-                  </button>
-                  <button type="button" onClick={() => updateStatus(a._id, 'REJECTED')} className="yr-btn-secondary px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer">
-                    Reject
-                  </button>
+                  <ApprovalActionButtons
+                    state={decisionState}
+                    approveLabel="Approve & Hire"
+                    approvedLabel="Approved"
+                    rejectLabel="Reject"
+                    rejectedLabel="Rejected"
+                    loadingAction={busy[a._id]}
+                    disabled={a.applicationStatus === 'WITHDRAWN'}
+                    onApprove={() =>
+                      updateStatus(a._id, 'HIRED', a.proposedWage || a.jobId?.dailyWage, 'APPROVE')
+                    }
+                    onReject={() => updateStatus(a._id, 'REJECTED', undefined, 'REJECT')}
+                  />
                 </div>
-              )}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -471,18 +502,29 @@ export const EmployerApplicationsPage = () => {
 };
 
 export const EmployerBookingsPage = () => {
-  const { user } = useAuth();
   const toast = useToast();
   const [bookings, setBookings] = useState([]);
+  const [pendingCash, setPendingCash] = useState([]);
   const [loading, setLoading] = useState(true);
   const [chatBooking, setChatBooking] = useState(null);
   const [reviewBooking, setReviewBooking] = useState(null);
   const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' });
+  const [payPickerBooking, setPayPickerBooking] = useState(null);
+  const [payMode, setPayMode] = useState('ADVANCE'); // 'ADVANCE' | 'FULL' | 'BALANCE'
+  const [advancePct, setAdvancePct] = useState(30);
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [checkoutOrder, setCheckoutOrder] = useState(null);
+  const [checkoutBooking, setCheckoutBooking] = useState(null);
+  const [initiatingPay, setInitiatingPay] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get('/bookings');
-      setBookings(data.bookings || []);
+      const [bRes, cRes] = await Promise.all([
+        api.get('/bookings'),
+        api.get('/payments/cash/pending').catch(() => ({ data: { cashPayments: [] } })),
+      ]);
+      setBookings(bRes.data.bookings || []);
+      setPendingCash(cRes.data.cashPayments || []);
     } finally {
       setLoading(false);
     }
@@ -505,57 +547,75 @@ export const EmployerBookingsPage = () => {
   const approveCompletion = async (id) => {
     try {
       await api.put(`/bookings/${id}/complete`);
-      toast.success('Work approved and booking completed.');
+      setBookings((prev) =>
+        prev.map((b) =>
+          b._id === id ? { ...b, status: 'COMPLETED', completionStatus: 'EMPLOYER_APPROVED' } : b
+        )
+      );
+      toast.success('Work approved and booking completed. You can pay the worker online or via Cash on Pay.');
       load();
     } catch (err) {
       toast.error(extractErrorMessage(err));
     }
   };
 
-  const handlePayNow = async (booking) => {
+  const openPayPicker = (booking, defaultMode) => {
+    const paid = Math.max(0, Number(booking.amountPaid) || 0);
+    setPayPickerBooking(booking);
+    setAppliedCoupon(null);
+    setAdvancePct(booking.advancePercent || 30);
+    setPayMode(defaultMode || (paid > 0 ? 'BALANCE' : booking.status === 'COMPLETED' ? 'FULL' : 'ADVANCE'));
+  };
+
+  const getPayPickerAmount = () => {
+    if (!payPickerBooking) return 0;
+    const paid = Math.max(0, Number(payPickerBooking.amountPaid) || 0);
+    const outstanding = Math.max(0, Number(payPickerBooking.totalAmount || 0) - paid);
+    if (payMode === 'ADVANCE' && paid === 0) {
+      return Math.max(1, Math.round((payPickerBooking.totalAmount * advancePct) / 100));
+    }
+    return outstanding;
+  };
+
+  const startOnlinePayment = async () => {
+    if (!payPickerBooking) return;
+    setInitiatingPay(true);
     try {
-      const { data } = await api.post('/payments/order', { bookingId: booking._id });
-      const loaded = await loadRazorpayScript();
-      if (!loaded) {
-        toast.error('Failed to load Razorpay Checkout SDK.');
-        return;
-      }
-
-      const options = {
-        key: data.keyId,
-        amount: data.order.amount,
-        currency: data.order.currency,
-        name: 'Youva Rojgar',
-        description: `Wage payment: ${booking.workTitle}`,
-        order_id: data.order.id,
-        prefill: {
-          name: user?.name || '',
-          email: user?.email || '',
-          contact: user?.mobile || '',
-        },
-        handler: async (response) => {
-          try {
-            await api.post('/payments/verify', {
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            });
-            toast.success('Payment verified! Worker payout has been queued.');
-            load();
-          } catch (verifyErr) {
-            toast.error(extractErrorMessage(verifyErr));
-          }
-        },
-        theme: { color: '#111111' },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', (resp) => {
-        toast.error(resp.error?.description || 'Payment failed.');
+      const { data } = await api.post('/payments/order', {
+        bookingId: payPickerBooking._id,
+        paymentType: payMode,
+        advancePercent: payMode === 'ADVANCE' ? advancePct : 0,
+        couponCode: appliedCoupon?.code || '',
       });
-      rzp.open();
+      const current = payPickerBooking;
+      setPayPickerBooking(null);
+      setCheckoutBooking(current);
+      setCheckoutOrder(data);
     } catch (err) {
       toast.error(extractErrorMessage(err));
+    } finally {
+      setInitiatingPay(false);
+    }
+  };
+
+  const startCashPayment = async () => {
+    if (!payPickerBooking) return;
+    setInitiatingPay(true);
+    try {
+      const { data } = await api.post('/payments/cash', {
+        bookingId: payPickerBooking._id,
+        paymentType: payMode,
+        advancePercent: payMode === 'ADVANCE' ? advancePct : 0,
+        couponCode: appliedCoupon?.code || '',
+      });
+      toast.success(data.message || 'Cash payment recorded! Waiting for worker confirmation.');
+      setPayPickerBooking(null);
+      setAppliedCoupon(null);
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setInitiatingPay(false);
     }
   };
 
@@ -577,6 +637,9 @@ export const EmployerBookingsPage = () => {
 
   if (loading) return <PageLoader />;
 
+  const pickerSubtotal = getPayPickerAmount();
+  const pickerFinal = appliedCoupon ? Math.max(1, pickerSubtotal - (appliedCoupon.discountAmount || 0)) : pickerSubtotal;
+
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-extrabold">Bookings & Hiring Requests</h1>
@@ -587,59 +650,260 @@ export const EmployerBookingsPage = () => {
         />
       ) : (
         <div className="space-y-4">
-          {bookings.map((b) => (
-            <div key={b._id} className="yr-card p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-bold text-base">{b.workTitle}</h3>
-                    <StatusBadge status={b.status} />
-                    <StatusBadge status={b.paymentStatus} label={`Pay: ${b.paymentStatus}`} />
-                  </div>
-                  <p className="text-xs yr-text-secondary">
-                    Worker: <strong>{b.workerId?.userId?.name}</strong> ({b.workerId?.categoryName}) • Mobile: {b.workerId?.userId?.mobile}
-                  </p>
-                  <p className="text-xs yr-text-muted">
-                    {formatDate(b.startDate)} → {formatDate(b.endDate)} ({b.totalDays}d • {b.verifiedDaysWorked}d verified)
-                  </p>
-                </div>
-                <div className="sm:text-right text-sm">
-                  <p className="font-extrabold text-lg">{formatCurrency(b.totalAmount)}</p>
-                  <p className="text-[11px] yr-text-muted">
-                    Wage: {formatCurrency(b.agreedDailyWage)}/day • Fee ({b.commissionPercent}%): {formatCurrency(b.commissionAmount)}
-                  </p>
-                </div>
-              </div>
+          {bookings.map((b) => {
+            const paid = Math.max(0, Number(b.amountPaid) || 0);
+            const remaining = Math.max(0, Number(b.totalAmount || 0) - paid);
+            const pctPaid = b.totalAmount > 0 ? Math.min(100, Math.round((paid / b.totalAmount) * 100)) : 0;
+            const awaitingCash = pendingCash.find((cp) => String(cp.bookingId) === String(b._id));
 
-              <div className="flex flex-wrap gap-2 pt-2 border-t yr-border">
-                {b.status === 'ACCEPTED' && (
-                  <button type="button" onClick={() => confirmBooking(b._id)} className="yr-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
-                    Confirm Booking
-                  </button>
+            return (
+              <div key={b._id} className="yr-card p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-bold text-base">{b.workTitle}</h3>
+                      <StatusBadge status={b.status} />
+                      <StatusBadge status={b.paymentStatus} label={`Pay: ${b.paymentStatus}`} />
+                      {b.paymentPlan === 'ADVANCE' && b.advancePercent > 0 && (
+                        <StatusBadge status="GO" label={`${b.advancePercent}% Advance Plan`} />
+                      )}
+                    </div>
+                    <p className="text-xs yr-text-secondary">
+                      Worker: <strong>{b.workerId?.userId?.name}</strong> ({b.workerId?.categoryName}) • Mobile: {b.workerId?.userId?.mobile}
+                    </p>
+                    <p className="text-xs yr-text-muted">
+                      {formatDate(b.startDate)} → {formatDate(b.endDate)} ({b.totalDays}d • {b.verifiedDaysWorked}d verified)
+                    </p>
+                  </div>
+                  <div className="sm:text-right text-sm">
+                    <p className="font-extrabold text-lg">{formatCurrency(b.totalAmount)}</p>
+                    <p className="text-[11px] yr-text-muted">
+                      Wage: {formatCurrency(b.agreedDailyWage)}/day • Fee ({b.commissionPercent}%): {formatCurrency(b.commissionAmount)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Advance / Payment Progress */}
+                {(paid > 0 || b.paymentPlan === 'ADVANCE') && (
+                  <div className="p-3 rounded-xl border yr-border space-y-1.5" style={{ backgroundColor: 'var(--bg-secondary)' }}>
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span>Paid: {formatCurrency(paid)} ({pctPaid}%)</span>
+                      <span>Remaining: {formatCurrency(remaining)}</span>
+                    </div>
+                    <div className="h-2 rounded-full overflow-hidden border yr-border" style={{ backgroundColor: 'var(--bg-primary)' }}>
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${pctPaid}%`, backgroundColor: 'var(--status-success)' }}
+                      />
+                    </div>
+                  </div>
                 )}
-                {['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED'].includes(b.status) && b.paymentStatus !== 'PAID' && (
-                  <button type="button" onClick={() => handlePayNow(b)} className="yr-btn-primary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
-                    <CreditCard className="w-3.5 h-3.5" /> Pay Now ({formatCurrency(b.totalAmount)})
-                  </button>
+
+                {awaitingCash && (
+                  <div
+                    className="p-3 rounded-xl text-xs flex items-center justify-between gap-2 border"
+                    style={{
+                      color: 'var(--status-warning)',
+                      backgroundColor: 'var(--status-warning-bg)',
+                      borderColor: 'transparent',
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <Banknote className="w-4 h-4" />
+                      Cash on Pay ({formatCurrency(awaitingCash.amount)}) recorded — waiting for worker confirmation.
+                    </span>
+                  </div>
                 )}
-                {['IN_PROGRESS', 'CONFIRMED'].includes(b.status) && (
-                  <button type="button" onClick={() => approveCompletion(b._id)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
-                    Approve Completion
+
+                <div className="flex flex-wrap gap-2 pt-2 border-t yr-border items-center">
+                  {b.status === 'ACCEPTED' && (
+                    <button type="button" onClick={() => confirmBooking(b._id)} className="yr-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+                      Confirm Booking
+                    </button>
+                  )}
+
+                  {['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED'].includes(b.status) && b.paymentStatus !== 'PAID' && remaining > 0 && !awaitingCash && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openPayPicker(b, paid > 0 ? 'BALANCE' : b.status === 'COMPLETED' ? 'FULL' : 'ADVANCE')}
+                        className="yr-btn-primary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        {paid > 0
+                          ? `Pay Balance (${formatCurrency(remaining)})`
+                          : b.status === 'COMPLETED'
+                          ? `Pay Worker (${formatCurrency(remaining)})`
+                          : `Pay Razorpay / Advance (${formatCurrency(remaining)})`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openPayPicker(b, paid > 0 ? 'BALANCE' : 'FULL')}
+                        className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Banknote className="w-3.5 h-3.5" /> Cash on Pay
+                      </button>
+                    </>
+                  )}
+
+                  {['IN_PROGRESS', 'CONFIRMED'].includes(b.status) && (
+                    <button type="button" onClick={() => approveCompletion(b._id)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+                      Approve Completion
+                    </button>
+                  )}
+                  {b.status === 'COMPLETED' && (
+                    <span
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border"
+                      style={{
+                        color: 'var(--status-success)',
+                        backgroundColor: 'var(--status-success-bg)',
+                        borderColor: 'var(--status-success)',
+                      }}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Approved
+                    </span>
+                  )}
+                  {b.status === 'COMPLETED' && (
+                    <button type="button" onClick={() => setReviewBooking(b)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                      <Star className="w-3.5 h-3.5" /> Review Worker
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setChatBooking(b)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                    <MessageSquare className="w-3.5 h-3.5" /> Message
                   </button>
-                )}
-                {b.status === 'COMPLETED' && (
-                  <button type="button" onClick={() => setReviewBooking(b)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
-                    <Star className="w-3.5 h-3.5" /> Review Worker
-                  </button>
-                )}
-                <button type="button" onClick={() => setChatBooking(b)} className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
-                  <MessageSquare className="w-3.5 h-3.5" /> Message
-                </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      {/* Unified Payment Options Modal (Advance / Full / Balance + Coupon + Razorpay Popup / Cash on Pay) */}
+      <Modal
+        open={Boolean(payPickerBooking)}
+        onClose={() => setPayPickerBooking(null)}
+        title="Choose Payment Option & Coupon"
+        maxWidth="max-w-md"
+      >
+        {payPickerBooking && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between text-sm">
+              <span className="yr-text-secondary truncate pr-2">{payPickerBooking.workTitle}</span>
+              <span className="font-extrabold shrink-0">{formatCurrency(payPickerBooking.totalAmount)}</span>
+            </div>
+
+            {(payPickerBooking.amountPaid || 0) === 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setPayMode('ADVANCE'); setAppliedCoupon(null); }}
+                  className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                    payMode === 'ADVANCE' ? 'yr-btn-primary' : 'yr-btn-secondary'
+                  }`}
+                >
+                  Advance Payment
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPayMode('FULL'); setAppliedCoupon(null); }}
+                  className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                    payMode === 'FULL' ? 'yr-btn-primary' : 'yr-btn-secondary'
+                  }`}
+                >
+                  Full Payment
+                </button>
+              </div>
+            )}
+
+            {payMode === 'ADVANCE' && (payPickerBooking.amountPaid || 0) === 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {[25, 30, 50].map((pct) => {
+                  const amt = Math.round((payPickerBooking.totalAmount * pct) / 100);
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => { setAdvancePct(pct); setAppliedCoupon(null); }}
+                      className={`p-2.5 rounded-xl border text-center cursor-pointer ${
+                        advancePct === pct ? 'yr-btn-primary' : 'yr-btn-secondary'
+                      }`}
+                    >
+                      <span className="block text-sm font-extrabold">{pct}%</span>
+                      <span className="block text-[11px] opacity-80">{formatCurrency(amt)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <CouponSelector
+              amount={pickerSubtotal}
+              appliesTo="BOOKING"
+              appliedCoupon={appliedCoupon}
+              onApply={(c) => setAppliedCoupon(c)}
+              onRemove={() => setAppliedCoupon(null)}
+            />
+
+            <div className="p-3 rounded-xl border yr-border text-sm space-y-1" style={{ backgroundColor: 'var(--bg-secondary)' }}>
+              <div className="flex justify-between text-xs yr-text-secondary">
+                <span>Subtotal</span>
+                <span>{formatCurrency(pickerSubtotal)}</span>
+              </div>
+              {appliedCoupon && (
+                <div className="flex justify-between text-xs font-bold" style={{ color: 'var(--status-success)' }}>
+                  <span>Coupon Discount ({appliedCoupon.code})</span>
+                  <span>-{formatCurrency(appliedCoupon.discountAmount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between font-extrabold text-base pt-1 border-t yr-border">
+                <span>Final Payable</span>
+                <span>{formatCurrency(pickerFinal)}</span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={initiatingPay}
+                onClick={startOnlinePayment}
+                className="yr-btn-primary w-full py-3 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <CreditCard className="w-4 h-4" />
+                {initiatingPay ? 'Opening Checkout...' : `Pay Online via Razorpay (${formatCurrency(pickerFinal)})`}
+              </button>
+
+              <button
+                type="button"
+                disabled={initiatingPay}
+                onClick={startCashPayment}
+                className="yr-btn-secondary w-full py-2.5 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <Banknote className="w-4 h-4" />
+                Cash on Pay ({formatCurrency(pickerFinal)}) — Worker Confirms
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <PaymentCheckoutModal
+        open={Boolean(checkoutOrder)}
+        onClose={() => {
+          setCheckoutOrder(null);
+          setCheckoutBooking(null);
+        }}
+        title={
+          checkoutOrder?.summary?.purpose === 'BOOKING_ADVANCE'
+            ? `Pay ${checkoutOrder.summary.advancePercent}% Advance`
+            : checkoutOrder?.summary?.purpose === 'BOOKING_BALANCE'
+            ? 'Pay Remaining Balance'
+            : 'Pay Booking Amount'
+        }
+        description={checkoutBooking ? `${checkoutBooking.workTitle} • ${checkoutBooking.workerId?.userId?.name || 'Worker'}` : ''}
+        orderData={checkoutOrder}
+        verifyEndpoint="/payments/verify"
+        onSuccess={() => load()}
+      />
 
       <BookingChatModal booking={chatBooking} open={Boolean(chatBooking)} onClose={() => setChatBooking(null)} />
 
@@ -672,6 +936,7 @@ export const EmployerAttendancePage = () => {
   const toast = useToast();
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState({});
 
   const load = useCallback(async () => {
     try {
@@ -687,12 +952,18 @@ export const EmployerAttendancePage = () => {
   }, [load]);
 
   const approve = async (id, approval) => {
+    setBusy((b) => ({ ...b, [id]: approval === 'APPROVED' ? 'APPROVE' : 'REJECT' }));
     try {
       await api.put(`/attendance/${id}/approve`, { approval });
+      setRecords((prev) =>
+        prev.map((r) => (r._id === id ? { ...r, employerApproval: approval } : r))
+      );
       toast.success(`Attendance ${approval.toLowerCase()}.`);
       load();
     } catch (err) {
       toast.error(extractErrorMessage(err));
+    } finally {
+      setBusy((b) => ({ ...b, [id]: null }));
     }
   };
 
@@ -705,7 +976,7 @@ export const EmployerAttendancePage = () => {
         <EmptyState title="No attendance logs yet" description="Workers' daily check-ins will appear here for your approval." />
       ) : (
         <div className="yr-card overflow-x-auto">
-          <table className="w-full text-sm min-w-[680px]">
+          <table className="w-full text-sm min-w-[700px]">
             <thead className="border-b yr-border text-left text-xs uppercase yr-text-muted">
               <tr>
                 <th className="p-4">Date</th>
@@ -725,18 +996,19 @@ export const EmployerAttendancePage = () => {
                   <td className="p-4">{r.hoursWorked || 'In progress'}</td>
                   <td className="p-4"><StatusBadge status={r.employerApproval} /></td>
                   <td className="p-4">
-                    {r.employerApproval === 'PENDING' ? (
-                      <div className="flex gap-1.5">
-                        <button type="button" onClick={() => approve(r._id, 'APPROVED')} className="yr-btn-primary px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer">
-                          Approve
-                        </button>
-                        <button type="button" onClick={() => approve(r._id, 'REJECTED')} className="yr-btn-secondary px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer">
-                          Reject
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-xs yr-text-muted">Recorded</span>
-                    )}
+                    <ApprovalActionButtons
+                      size="xs"
+                      state={
+                        r.employerApproval === 'APPROVED'
+                          ? 'APPROVED'
+                          : r.employerApproval === 'REJECTED'
+                          ? 'REJECTED'
+                          : 'PENDING'
+                      }
+                      loadingAction={busy[r._id]}
+                      onApprove={() => approve(r._id, 'APPROVED')}
+                      onReject={() => approve(r._id, 'REJECTED')}
+                    />
                   </td>
                 </tr>
               ))}
@@ -761,19 +1033,24 @@ export const EmployerPaymentsPage = () => {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-extrabold">Payments & Receipts</h1>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h1 className="text-2xl font-extrabold">Payments & Receipts</h1>
+        <Link to="/employer/subscription" className="yr-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5">
+          <Crown className="w-3.5 h-3.5" /> Manage Subscription
+        </Link>
+      </div>
       {payments.length === 0 ? (
-        <EmptyState title="No payments yet" description="Complete a booking payment via Razorpay to see receipts here." />
+        <EmptyState title="No payments yet" description="Complete a booking advance, full payment, or subscription to see receipts here." />
       ) : (
         <div className="yr-card overflow-x-auto">
-          <table className="w-full text-sm min-w-[680px]">
+          <table className="w-full text-sm min-w-[760px]">
             <thead className="border-b yr-border text-left text-xs uppercase yr-text-muted">
               <tr>
                 <th className="p-4">Receipt</th>
-                <th className="p-4">Work</th>
-                <th className="p-4">Worker</th>
+                <th className="p-4">Purpose</th>
+                <th className="p-4">Details</th>
+                <th className="p-4">Method</th>
                 <th className="p-4">Amount</th>
-                <th className="p-4">Fee</th>
                 <th className="p-4">Status</th>
                 <th className="p-4">Action</th>
               </tr>
@@ -782,10 +1059,16 @@ export const EmployerPaymentsPage = () => {
               {payments.map((p) => (
                 <tr key={p._id}>
                   <td className="p-4 font-mono text-xs">{p.receiptNumber || '—'}</td>
-                  <td className="p-4">{p.bookingId?.workTitle || '—'}</td>
-                  <td className="p-4">{p.workerId?.userId?.name || 'Worker'}</td>
+                  <td className="p-4">
+                    <StatusBadge status={p.purpose === 'SUBSCRIPTION' ? p.subscriptionPlan || 'GO' : p.purpose} label={formatPaymentPurpose(p.purpose, p.advancePercent)} />
+                  </td>
+                  <td className="p-4 text-xs">
+                    {p.purpose === 'SUBSCRIPTION'
+                      ? `${p.subscriptionId?.planName || p.subscriptionPlan} Plan`
+                      : `${p.bookingId?.workTitle || '—'} • ${p.workerId?.userId?.name || 'Worker'}`}
+                  </td>
+                  <td className="p-4 text-xs">{p.paymentMethod || 'RAZORPAY'}</td>
                   <td className="p-4 font-bold">{formatCurrency(p.amount)}</td>
-                  <td className="p-4 text-xs yr-text-muted">{formatCurrency(p.commission)}</td>
                   <td className="p-4"><StatusBadge status={p.paymentStatus} /></td>
                   <td className="p-4">
                     <button type="button" onClick={() => setReceipt(p)} className="yr-btn-secondary px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer">
@@ -804,12 +1087,24 @@ export const EmployerPaymentsPage = () => {
           <div className="space-y-4 text-sm">
             <div className="p-4 rounded-xl border yr-border space-y-2" style={{ backgroundColor: 'var(--bg-secondary)' }}>
               <div className="flex justify-between"><span className="yr-text-secondary">Receipt #</span><span className="font-mono font-bold">{receipt.receiptNumber}</span></div>
+              <div className="flex justify-between"><span className="yr-text-secondary">Type</span><span className="font-semibold">{formatPaymentPurpose(receipt.purpose, receipt.advancePercent)}</span></div>
+              <div className="flex justify-between"><span className="yr-text-secondary">Method</span><span>{receipt.paymentMethod || 'RAZORPAY'}{receipt.isSimulated ? ' (Test Mode)' : ''}</span></div>
               <div className="flex justify-between"><span className="yr-text-secondary">Date</span><span>{formatDate(receipt.paidAt || receipt.createdAt)}</span></div>
               <div className="flex justify-between"><span className="yr-text-secondary">Status</span><StatusBadge status={receipt.paymentStatus} /></div>
-              <div className="flex justify-between"><span className="yr-text-secondary">Razorpay ID</span><span className="font-mono text-xs">{receipt.razorpayPaymentId || 'Pending'}</span></div>
+              <div className="flex justify-between"><span className="yr-text-secondary">Payment ID</span><span className="font-mono text-xs">{receipt.razorpayPaymentId || 'Pending'}</span></div>
+              {receipt.couponCode && (
+                <div className="flex justify-between text-xs font-bold" style={{ color: 'var(--status-success)' }}>
+                  <span>Coupon ({receipt.couponCode})</span>
+                  <span>-{formatCurrency(receipt.discountAmount || 0)}</span>
+                </div>
+              )}
               <div className="border-t yr-border pt-2 flex justify-between"><span>Total Paid</span><span className="font-extrabold text-base">{formatCurrency(receipt.amount)}</span></div>
-              <div className="flex justify-between text-xs yr-text-muted"><span>Platform Commission ({receipt.commissionPercent}%)</span><span>{formatCurrency(receipt.commission)}</span></div>
-              <div className="flex justify-between text-xs yr-text-muted"><span>Worker Payout Allocation</span><span>{formatCurrency(receipt.workerAmount)}</span></div>
+              {receipt.purpose !== 'SUBSCRIPTION' && (
+                <>
+                  <div className="flex justify-between text-xs yr-text-muted"><span>Platform Commission ({receipt.commissionPercent}%)</span><span>{formatCurrency(receipt.commission)}</span></div>
+                  <div className="flex justify-between text-xs yr-text-muted"><span>Worker Payout Allocation</span><span>{formatCurrency(receipt.workerAmount)}</span></div>
+                </>
+              )}
             </div>
             <button type="button" onClick={() => window.print()} className="yr-btn-primary w-full py-2.5 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer no-print">
               <Printer className="w-4 h-4" /> Print / Save PDF

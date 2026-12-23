@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, User, Building2, Briefcase, CalendarCheck,
   CreditCard, ArrowUpRight, Tags, Star, Bell, BarChart3, Download,
-  Settings, LogOut, Menu, X, ExternalLink, ShieldCheck,
+  Settings, LogOut, Menu, X, ExternalLink, ShieldCheck, Crown, Tag,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
@@ -16,6 +16,8 @@ const NAV_ITEMS = [
   { to: '/jobs', label: 'Jobs', icon: Briefcase },
   { to: '/bookings', label: 'Bookings', icon: CalendarCheck },
   { to: '/payments', label: 'Payments', icon: CreditCard },
+  { to: '/subscriptions', label: 'Subscriptions', icon: Crown },
+  { to: '/coupons', label: 'Coupons', icon: Tag },
   { to: '/payouts', label: 'Worker Payouts', icon: ArrowUpRight },
   { to: '/categories', label: 'Categories', icon: Tags },
   { to: '/reviews', label: 'Reviews', icon: Star },

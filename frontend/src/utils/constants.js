@@ -50,14 +50,28 @@ export const getCategoryLabel = (catName, lang = 'en') => {
 
 export const getStatusStyle = (status) => {
   const s = String(status || '').toUpperCase();
-  if (['VERIFIED', 'OPEN', 'COMPLETED', 'PAID', 'SUCCESS', 'CAPTURED', 'APPROVED', 'CONFIRMED', 'HIRED', 'AVAILABLE', 'PRESENT', 'EMPLOYER_APPROVED'].includes(s)) {
+  if (['VERIFIED', 'OPEN', 'COMPLETED', 'PAID', 'SUCCESS', 'CAPTURED', 'APPROVED', 'CONFIRMED', 'HIRED', 'AVAILABLE', 'PRESENT', 'EMPLOYER_APPROVED', 'ACTIVE', 'PREMIUM'].includes(s)) {
     return { color: 'var(--status-success)', backgroundColor: 'var(--status-success-bg)', borderColor: 'transparent' };
   }
-  if (['PENDING', 'PENDING_APPROVAL', 'SHORTLISTED', 'PROCESSING', 'IN_PROGRESS', 'ACCEPTED', 'HALF_DAY', 'WORKER_CONFIRMED', 'BUSY', 'CREATED'].includes(s)) {
+  if (['PENDING', 'PENDING_APPROVAL', 'SHORTLISTED', 'PROCESSING', 'IN_PROGRESS', 'ACCEPTED', 'HALF_DAY', 'WORKER_CONFIRMED', 'BUSY', 'CREATED', 'PARTIAL', 'GO'].includes(s)) {
     return { color: 'var(--status-warning)', backgroundColor: 'var(--status-warning-bg)', borderColor: 'transparent' };
   }
-  if (['REJECTED', 'FAILED', 'CANCELLED', 'BLOCKED', 'REFUNDED', 'ABSENT', 'DISPUTED', 'UNAVAILABLE'].includes(s)) {
+  if (['REJECTED', 'FAILED', 'CANCELLED', 'BLOCKED', 'REFUNDED', 'ABSENT', 'DISPUTED', 'UNAVAILABLE', 'EXPIRED'].includes(s)) {
     return { color: 'var(--status-danger)', backgroundColor: 'var(--status-danger-bg)', borderColor: 'transparent' };
   }
   return { color: 'var(--status-info)', backgroundColor: 'var(--status-info-bg)', borderColor: 'transparent' };
+};
+
+export const formatPaymentPurpose = (purpose, advancePercent) => {
+  switch (purpose) {
+    case 'BOOKING_ADVANCE':
+      return advancePercent ? `Advance (${advancePercent}%)` : 'Advance Payment';
+    case 'BOOKING_BALANCE':
+      return 'Balance Payment';
+    case 'SUBSCRIPTION':
+      return 'Subscription';
+    case 'BOOKING_FULL':
+    default:
+      return 'Full Payment';
+  }
 };

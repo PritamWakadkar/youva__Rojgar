@@ -1,6 +1,78 @@
 import React from 'react';
-import { Loader2, Inbox, X } from 'lucide-react';
+import { Loader2, Inbox, X, Check, XCircle } from 'lucide-react';
 import { getStatusStyle } from '../utils/constants';
+
+export const ApprovalActionButtons = ({
+  state = 'PENDING', // 'PENDING' | 'APPROVED' | 'REJECTED'
+  onApprove,
+  onReject,
+  approveLabel = 'Approve',
+  approvedLabel = 'Approved',
+  rejectLabel = 'Reject',
+  rejectedLabel = 'Rejected',
+  loadingAction = null,
+  disabled = false,
+}) => {
+  const isApproved = state === 'APPROVED';
+  const isRejected = state === 'REJECTED';
+  const isBusy = Boolean(loadingAction);
+
+  return (
+    <div className="inline-flex items-center gap-1.5 flex-wrap">
+      <button
+        type="button"
+        onClick={onApprove}
+        disabled={disabled || isBusy || isApproved}
+        className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1 border transition cursor-pointer disabled:cursor-default ${
+          isApproved ? '' : isRejected ? 'yr-btn-secondary opacity-70' : 'yr-btn-primary'
+        }`}
+        style={
+          isApproved
+            ? {
+                color: 'var(--status-success)',
+                backgroundColor: 'var(--status-success-bg)',
+                borderColor: 'var(--status-success)',
+              }
+            : undefined
+        }
+        aria-pressed={isApproved}
+      >
+        {loadingAction === 'APPROVE' ? (
+          <Loader2 className="w-3 h-3 animate-spin" />
+        ) : isApproved ? (
+          <Check className="w-3 h-3" />
+        ) : null}
+        <span>{isApproved ? approvedLabel : approveLabel}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={onReject}
+        disabled={disabled || isBusy || isRejected}
+        className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1 border transition cursor-pointer disabled:cursor-default ${
+          isRejected ? '' : isApproved ? 'yr-btn-secondary opacity-70' : 'yr-btn-secondary'
+        }`}
+        style={
+          isRejected
+            ? {
+                color: 'var(--status-danger)',
+                backgroundColor: 'var(--status-danger-bg)',
+                borderColor: 'var(--status-danger)',
+              }
+            : undefined
+        }
+        aria-pressed={isRejected}
+      >
+        {loadingAction === 'REJECT' ? (
+          <Loader2 className="w-3 h-3 animate-spin" />
+        ) : isRejected ? (
+          <XCircle className="w-3 h-3" />
+        ) : null}
+        <span>{isRejected ? rejectedLabel : rejectLabel}</span>
+      </button>
+    </div>
+  );
+};
 
 export const StatusBadge = ({ status }) => (
   <span

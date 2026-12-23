@@ -12,6 +12,8 @@ import {
   AdminJobsPage,
   AdminBookingsPage,
   AdminPaymentsPage,
+  AdminSubscriptionsPage,
+  AdminCouponsPage,
   AdminPayoutsPage,
   AdminCategoriesPage,
   AdminReportsPage,
@@ -45,6 +47,8 @@ const App = () => (
       <Route path="jobs" element={<AdminJobsPage />} />
       <Route path="bookings" element={<AdminBookingsPage />} />
       <Route path="payments" element={<AdminPaymentsPage />} />
+      <Route path="subscriptions" element={<AdminSubscriptionsPage />} />
+      <Route path="coupons" element={<AdminCouponsPage />} />
       <Route path="payouts" element={<AdminPayoutsPage />} />
       <Route path="categories" element={<AdminCategoriesPage />} />
       <Route path="reviews" element={<AdminReviewsPage />} />
